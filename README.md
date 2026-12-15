@@ -70,6 +70,8 @@ swift test
 
 ---
 
+A quick note from the developer :- Hi everyone I will soon be building a website to download this and windows version will be coming soon, this app will get regular updates, I will also be create a discord channel where yall can tell me the errors and the things u guys want me to add. SHOW SOME LOVE TO THIS PROJECT AND SHARE IT WITH OTHER PEOPLE ;)
+
 ## License
 
 MIT License — see [LICENSE](LICENSE).
