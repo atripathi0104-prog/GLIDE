@@ -24,6 +24,8 @@ Bring your own AI API key (starting with **Google Gemini** on the free tier, plu
 
 Hi everyone,
 
+I am just a class 10th student who built this show sm love :)
+
 I will soon be building a website to download this and a Windows version will be coming soon. This app will get regular updates, and I will also create a Discord channel where you can tell me about errors and the things you want me to add.
 
 SHOW SOME LOVE TO THIS PROJECT AND SHARE IT WITH OTHER PEOPLE ;)
