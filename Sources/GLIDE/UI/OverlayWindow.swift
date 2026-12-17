@@ -102,6 +102,7 @@ public struct OverlayCanvasView: View {
                 }
 
                 // Sleek Top Island Pill with GLIDE Emblem & Reactive Soundwave
+                // Positioned below the macOS notch area, near the top of the screen
                 if state.isIslandActive {
                     TopIslandPill(
                         isListening: state.isListening,
@@ -109,8 +110,9 @@ public struct OverlayCanvasView: View {
                         micLevel: state.micLevel,
                         statusText: state.islandText
                     )
-                    .padding(.top, 14)
+                    .padding(.top, 44)
                     .transition(.move(edge: .top).combined(with: .opacity))
+                    .frame(maxWidth: .infinity, alignment: .center)
                 }
             }
             .frame(width: geo.size.width, height: geo.size.height)
@@ -128,69 +130,65 @@ public struct TopIslandPill: View {
     let statusText: String?
 
     public var body: some View {
-        HStack(spacing: 10) {
-            // Glowing GLIDE Logo Emblem with Voice Reactive Ring
+        HStack(spacing: 14) {
+            // Glowing GLIDE Logo Emblem with Voice Reactive Ring (larger, top-centered)
             ZStack {
                 // Expanding Voice-Reactive Waveform Ring
                 if isListening {
                     Circle()
                         .stroke(
                             LinearGradient(
-                                colors: [Color.cyan, Color.blue.opacity(0.3)],
+                                colors: [Color.glideAccent, Color.glaceSecondary],
                                 startPoint: .topLeading,
                                 endPoint: .bottomTrailing
                             ),
-                            lineWidth: 2
+                            lineWidth: 3
                         )
-                        .scaleEffect(1.0 + CGFloat(micLevel) * 0.9)
+                        .scaleEffect(1.0 + CGFloat(micLevel) * 1.1)
                         .opacity(0.85 - Double(micLevel) * 0.3)
                         .animation(.easeOut(duration: 0.12), value: micLevel)
 
                     Circle()
-                        .fill(Color.cyan.opacity(0.25))
-                        .scaleEffect(1.0 + CGFloat(micLevel) * 0.5)
+                        .fill(Color.glideAccent.opacity(0.3))
+                        .scaleEffect(1.0 + CGFloat(micLevel) * 0.6)
                         .animation(.easeOut(duration: 0.12), value: micLevel)
                 }
 
                 if isProcessing {
                     Circle()
-                        .stroke(Color.orange.opacity(0.7), lineWidth: 2)
-                        .scaleEffect(1.15)
+                        .stroke(Color.orange.opacity(0.8), lineWidth: 3)
+                        .scaleEffect(1.2)
                 }
 
-                // Inner GLIDE icon orb
+                // Inner GLIDE icon orb — bigger, more prominent
                 Circle()
                     .fill(
                         LinearGradient(
                             colors: [
-                                isListening ? Color.cyan : (isProcessing ? Color.orange : Color.blue),
+                                isListening ? Color.glideAccent : (isProcessing ? Color.orange : Color.glaceSecondary),
                                 Color(red: 0.05, green: 0.12, blue: 0.28)
                             ],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         )
                     )
-                    .frame(width: 26, height: 26)
-                    .shadow(color: isListening ? Color.cyan.opacity(0.8) : Color.blue.opacity(0.5), radius: 6)
+                    .frame(width: 38, height: 38)
+                    .shadow(color: isListening ? Color.glideAccent.opacity(0.9) : Color.glaceSecondary.opacity(0.6), radius: 8)
 
                 Image(systemName: "paperplane.fill")
-                    .font(.system(size: 11, weight: .bold))
+                    .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(.white)
             }
-            .frame(width: 32, height: 32)
+            .frame(width: 46, height: 46)
 
             // Status message or transcription
             if let text = statusText, !text.isEmpty {
                 Text(text)
-                    .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                    .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .foregroundStyle(.white)
                     .lineLimit(1)
                     .truncationMode(.tail)
-                    .frame(maxWidth: 340, alignment: .leading)
-            } else {
-                Text(isListening ? "Listening…" : (isProcessing ? "Processing…" : "GLIDE"))
-                    .font(.system(size: 12.5, weight: .semibold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.9))
+                    .frame(maxWidth: 400, alignment: .leading)
             }
 
             // Quick cancel indicator
@@ -201,9 +199,9 @@ public struct TopIslandPill: View {
                 .padding(.vertical, 2)
                 .background(Color.white.opacity(0.12), in: RoundedRectangle(cornerRadius: 4))
         }
-        .padding(.leading, 6)
-        .padding(.trailing, 10)
-        .padding(.vertical, 5)
+        .padding(.leading, 10)
+        .padding(.trailing, 14)
+        .padding(.vertical, 8)
         .background(
             ZStack {
                 Capsule()

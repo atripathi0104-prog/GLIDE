@@ -39,6 +39,7 @@ public struct SettingsView: View {
         }
         .padding(16)
         .frame(width: 600, height: 540)
+        .background(Color.glideBackground)
         .onAppear {
             vm.draftKey = settings.apiKey(for: settings.selectedProvider)
             permissions.refresh()
@@ -123,6 +124,11 @@ public struct SettingsView: View {
 
             Section("Safety Guardrails") {
                 Toggle("Ask confirmation before running Shell, AppleScript, or sending Email", isOn: $settings.confirmSensitiveActions)
+                Toggle("Hands-free mode: skip all confirmation dialogs (shell, scripts, email)", isOn: $settings.skipConfirmations)
+                    .foregroundStyle(settings.skipConfirmations ? .red : .secondary)
+                    .help("When enabled, GLIDE will run shell commands, AppleScript, and send emails without asking. Use with caution.")
+                Toggle("Speak responses aloud (free built-in voice)", isOn: $settings.ttsEnabled)
+                    .help("GLIDE will read assistant responses out loud using your Mac's built-in voice. No API key needed.")
                 Toggle("Pause Pilot mouse/keyboard control if I move my physical mouse", isOn: $settings.pauseOnPhysicalMouseMove)
                 HStack {
                     Text("Live Screen Stream FPS")
@@ -179,11 +185,18 @@ public struct SettingsView: View {
                     settingsPane: "Privacy_Accessibility"
                 )
                 permissionRow(
-                    title: "Microphone (Audio / Live Voice)",
+                    title: "Microphone (Voice Commands)",
                     granted: permissions.hasMicrophone,
                     actionTitle: "Request",
                     action: { Task { await permissions.requestMicrophone() } },
                     settingsPane: "Privacy_Microphone"
+                )
+                permissionRow(
+                    title: "Speech Recognition (On-device, no API tokens)",
+                    granted: permissions.hasSpeechRecognition,
+                    actionTitle: "Request",
+                    action: { Task { _ = await permissions.requestSpeechRecognition() } },
+                    settingsPane: "Privacy_SpeechRecognition"
                 )
                 permissionRow(
                     title: "Camera (Video Input)",

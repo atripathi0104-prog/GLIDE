@@ -19,9 +19,9 @@
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.2.1</string>
+    <string>0.3.0</string>
     <key>CFBundleVersion</key>
-    <string>3</string>
+    <string>4</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
@@ -31,7 +31,9 @@
     <key>NSCameraUsageDescription</key>
     <string>GLIDE can access your camera when you enable visual camera features or Live video input.</string>
     <key>NSMicrophoneUsageDescription</key>
-    <string>GLIDE uses your microphone so you can speak commands and interrupt tasks in real time.</string>
+    <string>GLIDE uses your microphone so you can speak a command. Audio stays on your Mac until you finish the phrase.</string>
+    <key>NSSpeechRecognitionUsageDescription</key>
+    <string>GLIDE turns your speech into text on this Mac so a command is sent only after you finish talking.</string>
     <key>NSScreenCaptureUsageDescription</key>
     <string>GLIDE captures your screen so your chosen AI model can see your workspace, highlight UI elements, or perform actions.</string>
     <key>NSCalendarsUsageDescription</key>

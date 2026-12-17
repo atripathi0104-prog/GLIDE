@@ -99,6 +99,42 @@ struct GLIDETests {
         #expect(listOut.contains("[FILE] hello.txt"))
     }
 
+    @Test("Intent compressor strips filler and skips screenshots for non-visual tasks")
+    func intentCompressorShrinksSpeechWithoutVision() {
+        let compressor = LocalIntentCompressor()
+        let raw = "Um hey glide can you please, you know, check my email inbox and tell me if I have any unread mail today please"
+        let compressed = compressor.compress(rawTranscript: raw, mode: .pilot)
+
+        #expect(compressed.optimizedPrompt.count < raw.count)
+        #expect(!compressed.optimizedPrompt.lowercased().contains("um"))
+        #expect(!compressed.optimizedPrompt.lowercased().contains("hey glide"))
+        #expect(compressed.optimizedPrompt.contains("check_mail"))
+        #expect(compressed.optimizedPrompt.contains("unreadOnly=true"))
+        #expect(compressed.needsScreenVision == false)
+        #expect(compressed.estimatedTokensSaved > 0)
+
+        let visual = compressor.compress(rawTranscript: "Where is the save button on this screen", mode: .pilot)
+        #expect(visual.needsScreenVision == true)
+        #expect(visual.optimizedPrompt.contains("annotate_screen"))
+
+        let combined = compressor.compress(
+            rawTranscript: "Um hey glide can you please check my email and also look at my calendar for today",
+            mode: .pilot
+        )
+        #expect(combined.functionCalls.contains { $0.hasPrefix("check_mail") })
+        #expect(combined.functionCalls.contains { $0.hasPrefix("list_calendar_events") })
+        #expect(combined.needsScreenVision == false)
+
+        let coding = compressor.compress(
+            rawTranscript: "Create a Python script on my Desktop called hello_glide.py that prints system info and run it",
+            mode: .pilot
+        )
+        #expect(coding.optimizedPrompt.contains("write_file"))
+        #expect(coding.optimizedPrompt.contains("hello_glide.py"))
+        #expect(coding.optimizedPrompt.contains("run_shell_command"))
+        #expect(coding.needsScreenVision == false)
+    }
+
     @Test("OpenAI and Claude tool schemas lowercase JSON schema types")
     func openAIAndClaudeSchemasLowercaseTypes() {
         let openAITools = ToolSchema.openAITools(mode: .guide)

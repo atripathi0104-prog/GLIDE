@@ -27,7 +27,7 @@ public enum ProviderKind: String, CaseIterable, Identifiable, Codable, Sendable 
 
     public var defaultTextModel: String {
         switch self {
-        case .gemini: return "gemini-2.5-flash"
+        case .gemini: return "gemini-2.0-flash"
         case .openAI: return "gpt-4.1"
         case .claude: return "claude-sonnet-4-20250514"
         case .openAICompatible: return "qwen2.5-vl"
@@ -36,7 +36,7 @@ public enum ProviderKind: String, CaseIterable, Identifiable, Codable, Sendable 
 
     public var defaultLiveModel: String {
         switch self {
-        case .gemini: return "gemini-2.5-flash-native-audio-preview-12-2025"
+        case .gemini: return "gemini-2.0-flash-exp"
         case .openAI: return "gpt-realtime"
         case .claude, .openAICompatible: return ""
         }
