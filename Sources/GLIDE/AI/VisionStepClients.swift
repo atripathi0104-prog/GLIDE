@@ -321,15 +321,18 @@ public enum VisionStepClient {
     private static func buildStepPrompt(userPrompt: String, historyText: [String], accessibilitySummary: String) -> String {
         var sections: [String] = ["User Goal: \(userPrompt)"]
         if !historyText.isEmpty {
-            sections.append("Previous Steps & Tool Outputs:\n" + historyText.suffix(12).joined(separator: "\n\n"))
+            let recent = historyText.suffix(4).map { entry -> String in
+                entry.count > 700 ? String(entry.prefix(700)) + "…" : entry
+            }
+            sections.append("Previous Steps & Tool Outputs:\n" + recent.joined(separator: "\n\n"))
         }
         if !accessibilitySummary.isEmpty {
             sections.append("Current Screen Accessibility Context:\n\(accessibilitySummary)")
         }
         sections.append("""
-        Environment: macOS user home directory is \(NSHomeDirectory()).
-        Use tool calls to read/create files, run commands, check calendar/mail, highlight screen UI, or operate apps.
-        If all needed information has been gathered or actions completed, answer the user directly and/or call `task_complete`.
+        Environment: macOS user home is \(NSHomeDirectory()).
+        If the goal is a function list, call those tools in order and do not add extra work.
+        When finished, call task_complete. Keep replies under two sentences.
         """)
         return sections.joined(separator: "\n\n")
     }

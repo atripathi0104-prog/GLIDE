@@ -3,7 +3,30 @@
 **GLIDE** is an open-source, MIT-licensed macOS desktop AI co-pilot inspired by OpenAI's Skydive.  
 Bring your own AI API key (starting with **Google Gemini** on the free tier, plus support for **OpenAI**, **Anthropic Claude**, or any **OpenAI-compatible endpoint** like Ollama / LM Studio / OpenRouter) to see your screen, draw live on-screen visual guides, and operate macOS apps via voice or text.
 
-> **Status:** Early open-source MVP (`0.1.0`) for macOS 14+ (Apple Silicon & Intel).
+> **Status:** Version 1.1 for macOS 14+ (Apple Silicon & Intel).
+
+---
+
+## What's New in v1.1
+
+- **First-run onboarding** — Welcome screen walks new users through provider selection, voice dictation type, permissions, and API key setup.
+- **Whisper local dictation** — Choose Whisper for voice input that runs entirely on your Mac. No API tokens consumed, no audio leaves your machine.
+- **Voice mode no longer ends after a task** — GLIDE keeps listening continuously until you explicitly stop it (press `Esc` ×2, click Stop, or press `Control + Space` again).
+- **Logo moved to the top** — The GLIDE island pill now appears below the macOS notch area, larger and more prominent when live mode is active.
+- **Updated default models** — Gemini 2.5 is no longer used; defaults now point to current, available Gemini models.
+- **Hands-free mode** — Skip all confirmation dialogs for shell, AppleScript, and email for fully autonomous operation.
+- **Terminal / Bash command execution** — Available via Settings → Capabilities & Safety. GLIDE can run shell commands, scripts, git, python, and more.
+- **Better app & website shortcuts** — Improved understanding of shortcuts for apps like Mail, Calendar, Safari, Chrome, Finder, Terminal, and websites.
+
+---
+
+## Developer Note
+
+Hi everyone,
+
+I will soon be building a website to download this and a Windows version will be coming soon. This app will get regular updates, and I will also create a Discord channel where you can tell me about errors and the things you want me to add.
+
+SHOW SOME LOVE TO THIS PROJECT AND SHARE IT WITH OTHER PEOPLE ;)
 
 ---
 
@@ -20,6 +43,8 @@ Bring your own AI API key (starting with **Google Gemini** on the free tier, plu
   - Moving your physical mouse or pressing `Esc` ×2 stops automation immediately.
 - **Voice + Text Control:**
   - **Gemini Live (Voice + Screen):** Real-time WebSocket streaming of 16 kHz microphone audio and live `ScreenCaptureKit` screen frames with barge-in interruption and native tool calling.
+  - **Whisper Local Dictation:** On-device voice transcription that runs entirely on your Mac — no API tokens, no audio leaves your machine.
+  - **Personal Dictation:** Apple's on-device speech recognition for voice commands.
   - **Text / Step-by-Step Mode:** Works with Google Gemini (`generateContent`), OpenAI-compatible vision/tool APIs (OpenAI, OpenRouter, Ollama, LM Studio), and Anthropic Claude.
 - **Bring Your Own Key (BYOK):**
   - API keys are stored locally in your macOS Keychain — no GLIDE servers, no accounts, no subscriptions.

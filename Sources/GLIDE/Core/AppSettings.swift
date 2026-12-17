@@ -1,11 +1,23 @@
 import Foundation
 import Combine
 
+/// Choice of local vs system dictation for voice input.
+public enum DictationType: String, CaseIterable, Identifiable, Codable, Sendable {
+    case personal = "Personal Dictation (Apple Speech)"
+    case whisper  = "Whisper (Local Model)"
+    public var id: String { rawValue }
+}
+
 @MainActor
 public final class AppSettings: ObservableObject {
     public static let shared = AppSettings()
 
     private let defaults = UserDefaults.standard
+
+    /// Whether the first-run onboarding has been completed.
+    @Published public var hasCompletedOnboarding: Bool {
+        didSet { defaults.set(hasCompletedOnboarding, forKey: "glide.onboarding.done") }
+    }
 
     @Published public var selectedProvider: ProviderKind {
         didSet { defaults.set(selectedProvider.rawValue, forKey: "glide.provider") }
@@ -39,12 +51,22 @@ public final class AppSettings: ObservableObject {
         didSet { defaults.set(customModel, forKey: "glide.custom.model") }
     }
 
+    /// Whether GLIDE speaks assistant responses aloud using the free built-in voice.
+    @Published public var ttsEnabled: Bool {
+        didSet { defaults.set(ttsEnabled, forKey: "glide.tts.enabled") }
+    }
+
     @Published public var pauseOnPhysicalMouseMove: Bool {
         didSet { defaults.set(pauseOnPhysicalMouseMove, forKey: "glide.safety.pauseOnMouseMove") }
     }
 
     @Published public var confirmSensitiveActions: Bool {
         didSet { defaults.set(confirmSensitiveActions, forKey: "glide.safety.confirmSensitive") }
+    }
+
+    /// When true, GLIDE skips all confirmation dialogs for shell, AppleScript, and email.
+    @Published public var skipConfirmations: Bool {
+        didSet { defaults.set(skipConfirmations, forKey: "glide.safety.skipConfirmations") }
     }
 
     @Published public var allowShellExecution: Bool {
@@ -59,21 +81,41 @@ public final class AppSettings: ObservableObject {
         didSet { defaults.set(showAccessibilityContext, forKey: "glide.context.accessibility") }
     }
 
+    /// Personal (Apple Speech) or Whisper local model.
+    @Published public var dictationType: DictationType {
+        didSet { defaults.set(dictationType.rawValue, forKey: "glide.dictation.type") }
+    }
+
     @Published public private(set) var apiKeys: [ProviderKind: String] = [:]
 
     private init() {
+        self.hasCompletedOnboarding = defaults.bool(forKey: "glide.onboarding.done")
+
         let providerRaw = defaults.string(forKey: "glide.provider") ?? ProviderKind.gemini.rawValue
         self.selectedProvider = ProviderKind(rawValue: providerRaw) ?? .gemini
 
         let modeRaw = defaults.string(forKey: "glide.mode") ?? AssistantMode.pilot.rawValue
         self.mode = AssistantMode(rawValue: modeRaw) ?? .pilot
 
-        self.geminiTextModel = defaults.string(forKey: "glide.gemini.textModel") ?? ProviderKind.gemini.defaultTextModel
-        self.geminiLiveModel = defaults.string(forKey: "glide.gemini.liveModel") ?? ProviderKind.gemini.defaultLiveModel
+        var savedGemini = defaults.string(forKey: "glide.gemini.textModel") ?? ProviderKind.gemini.defaultTextModel
+        if savedGemini.contains("2.5") {
+            savedGemini = ProviderKind.gemini.defaultTextModel
+        }
+        self.geminiTextModel = savedGemini
+
+        var savedLive = defaults.string(forKey: "glide.gemini.liveModel") ?? ProviderKind.gemini.defaultLiveModel
+        if savedLive.contains("2.5") {
+            savedLive = ProviderKind.gemini.defaultLiveModel
+        }
+        self.geminiLiveModel = savedLive
         self.openAIModel = defaults.string(forKey: "glide.openai.model") ?? ProviderKind.openAI.defaultTextModel
         self.claudeModel = defaults.string(forKey: "glide.claude.model") ?? ProviderKind.claude.defaultTextModel
         self.customBaseURL = defaults.string(forKey: "glide.custom.baseURL") ?? "http://localhost:11434/v1"
         self.customModel = defaults.string(forKey: "glide.custom.model") ?? ProviderKind.openAICompatible.defaultTextModel
+
+        self.ttsEnabled = defaults.object(forKey: "glide.tts.enabled") == nil
+            ? true
+            : defaults.bool(forKey: "glide.tts.enabled")
 
         self.pauseOnPhysicalMouseMove = defaults.object(forKey: "glide.safety.pauseOnMouseMove") == nil
             ? true
@@ -82,6 +124,10 @@ public final class AppSettings: ObservableObject {
         self.confirmSensitiveActions = defaults.object(forKey: "glide.safety.confirmSensitive") == nil
             ? true
             : defaults.bool(forKey: "glide.safety.confirmSensitive")
+
+        self.skipConfirmations = defaults.object(forKey: "glide.safety.skipConfirmations") == nil
+            ? false
+            : defaults.bool(forKey: "glide.safety.skipConfirmations")
 
         self.allowShellExecution = defaults.object(forKey: "glide.capabilities.shell") == nil
             ? true
@@ -93,6 +139,9 @@ public final class AppSettings: ObservableObject {
         self.showAccessibilityContext = defaults.object(forKey: "glide.context.accessibility") == nil
             ? true
             : defaults.bool(forKey: "glide.context.accessibility")
+
+        let savedDictation = defaults.string(forKey: "glide.dictation.type") ?? DictationType.personal.rawValue
+        self.dictationType = DictationType(rawValue: savedDictation) ?? .personal
 
         for kind in ProviderKind.allCases {
             apiKeys[kind] = KeychainStore.load(for: kind)
@@ -113,6 +162,8 @@ public final class AppSettings: ObservableObject {
         apiKey(for: selectedProvider)
     }
 
+    /// Returns the default model for the currently selected provider.
+    /// Chained automatically — no manual model entry required.
     public var activeTextModel: String {
         switch selectedProvider {
         case .gemini: return geminiTextModel
@@ -121,4 +172,25 @@ public final class AppSettings: ObservableObject {
         case .openAICompatible: return customModel
         }
     }
+
+    /// Human-readable link for obtaining an API key for the selected provider.
+    public var apiKeyLink: String {
+        switch selectedProvider {
+        case .gemini:
+            return "https://aistudio.google.com/apikey"
+        case .openAI:
+            return "https://platform.openai.com/api-keys"
+        case .claude:
+            return "https://console.anthropic.com/settings/keys"
+        case .openAICompatible:
+            return "https://ollama.com"
+        }
+    }
+}
+
+/// Shared app-wide state (accessible from both GLIDECore and GLIDE targets).
+@MainActor
+public final class AppState: ObservableObject {
+    public static let shared = AppState()
+    @Published public var showOnboarding: Bool = false
 }

@@ -22,6 +22,7 @@ let package = Package(
                 .linkedFramework("SwiftUI"),
                 .linkedFramework("ScreenCaptureKit"),
                 .linkedFramework("AVFoundation"),
+                .linkedFramework("Speech"),
                 .linkedFramework("AudioToolbox"),
                 .linkedFramework("ApplicationServices"),
                 .linkedFramework("Carbon"),

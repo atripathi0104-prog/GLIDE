@@ -30,6 +30,8 @@ public final class GlideController: ObservableObject {
     private let safetyMonitor = SafetyMonitor()
     private let audioEngine = AudioEngine()
     private let speechTranscriber = SpeechTranscriber.shared
+    private let whisperTranscriber = WhisperTranscriber.shared
+    private let speechSynthesizer = SpeechSynthesizer.shared
     private let intentCompressor = LocalIntentCompressor.shared
     private let liveClient = GeminiLiveClient()
     private lazy var overlayController = OverlayWindowController(overlayState: overlayState)
@@ -41,6 +43,7 @@ public final class GlideController: ObservableObject {
     private var frameStreamTask: Task<Void, Never>?
     private var stepLoopTask: Task<Void, Never>?
     private var confirmationContinuation: CheckedContinuation<Bool, Never>?
+    private var isVoiceSessionPersistent: Bool = false
     private var lastDisplayBounds: CGRect = NSScreen.main?.frame ?? CGRect(x: 0, y: 0, width: 1440, height: 900)
 
     private init() {
@@ -161,6 +164,8 @@ public final class GlideController: ObservableObject {
 
     public func toggleLiveSession() {
         if overlayState.isListening {
+            // User explicitly stopping voice — end the persistent session.
+            isVoiceSessionPersistent = false
             stopListeningVoice()
         } else {
             startListeningVoice()
@@ -169,6 +174,8 @@ public final class GlideController: ObservableObject {
 
     public func startListeningVoice() {
         permissions.refresh()
+        stepLoopTask?.cancel()
+        isRunningTask = false
         Task {
             if !permissions.hasMicrophone {
                 await permissions.requestMicrophone()
@@ -178,17 +185,29 @@ public final class GlideController: ObservableObject {
                     return
                 }
             }
+            let speechGranted = await permissions.requestSpeechRecognition()
+            guard speechGranted else {
+                appendLog(.error, "Speech Recognition permission is required. Audio stays on this Mac and is not sent to the API while you talk.")
+                permissions.openPrivacyPane("Privacy_SpeechRecognition")
+                return
+            }
 
             do {
+                isVoiceSessionPersistent = true
                 overlayController.show(on: NSScreen.main)
                 overlayState.isIslandActive = true
                 overlayState.isListening = true
                 overlayState.isProcessing = false
-                overlayState.islandText = "Listening…"
+                overlayState.islandText = nil
 
-                try speechTranscriber.startListening()
+                if settings.dictationType == .whisper {
+                    try whisperTranscriber.startListening()
+                } else {
+                    try speechTranscriber.startListening()
+                }
                 isLiveConnected = true
             } catch {
+                isVoiceSessionPersistent = false
                 overlayState.clear()
                 overlayController.hide()
                 isLiveConnected = false
@@ -198,14 +217,35 @@ public final class GlideController: ObservableObject {
     }
 
     public func stopListeningVoice() {
-        let rawTranscript = speechTranscriber.stopListeningAndFinalize()
+        // Keep the voice session persistent so it auto-resumes after each task.
+        // Only stopAll() or an explicit user toggle should end continuous listening.
+        let transcript: String
+        if settings.dictationType == .whisper {
+            transcript = whisperTranscriber.stopListeningAndFinalize()
+        } else {
+            transcript = speechTranscriber.stopListeningAndFinalize()
+        }
         overlayState.isListening = false
         isLiveConnected = false
 
-        let trimmed = rawTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
+        let trimmed = transcript.trimmingCharacters(in: .whitespacesAndNewlines)
+
         if trimmed.isEmpty {
-            overlayState.clear()
-            overlayController.hide()
+            // No speech detected — keep the island alive and resume listening.
+            if isVoiceSessionPersistent {
+                overlayState.isIslandActive = true
+                overlayState.isListening = true
+                overlayState.islandText = nil
+                isLiveConnected = true
+                if settings.dictationType == .whisper {
+                    try? whisperTranscriber.startListening()
+                } else {
+                    try? speechTranscriber.startListening()
+                }
+            } else {
+                overlayState.clear()
+                overlayController.hide()
+            }
             return
         }
 
@@ -213,28 +253,32 @@ public final class GlideController: ObservableObject {
     }
 
     private func processVoiceSpeechBlock(rawTranscript: String) {
-        // Run through local Intent Compressor framework (Zero tokens burned!)
-        let compressed = intentCompressor.compress(rawTranscript: rawTranscript)
+        let trimmed = rawTranscript.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else {
+            overlayState.clear()
+            overlayController.hide()
+            return
+        }
+
+        let compressed = intentCompressor.compress(rawTranscript: trimmed, mode: settings.mode)
 
         overlayState.isProcessing = true
-        overlayState.islandText = "Processing: \(compressed.optimizedPrompt)"
+        overlayState.isListening = false
+        overlayState.islandText = nil
         appendLog(.user, compressed.originalText)
 
         if compressed.estimatedTokensSaved > 0 {
-            appendLog(.system, "Intent Compressor saved ~\(compressed.estimatedTokensSaved) tokens before API call.", iconName: "leaf.fill")
+            appendLog(.system, "Local compressor shortened the phrase by ~\(compressed.estimatedTokensSaved) tokens.", iconName: "leaf.fill")
+        }
+        if !compressed.needsScreenVision {
+            appendLog(.system, "No screenshot sent. This request does not need screen vision.", iconName: "eye.slash")
         }
 
-        // Run as single-shot or tool-assisted request using the compressed prompt
-        runTextAgentLoop(prompt: compressed.optimizedPrompt)
+        runTextAgentLoop(prompt: compressed.optimizedPrompt, needsScreenVision: compressed.needsScreenVision)
     }
 
     private func setupSpeechCallbacks() {
-        speechTranscriber.onLiveTranscript = { [weak self] transcript in
-            Task { @MainActor [weak self] in
-                guard let self = self, self.overlayState.isListening else { return }
-                self.overlayState.islandText = transcript
-            }
-        }
+        speechTranscriber.onLiveTranscript = nil
 
         speechTranscriber.onLevelUpdate = { [weak self] level in
             Task { @MainActor [weak self] in
@@ -246,7 +290,26 @@ public final class GlideController: ObservableObject {
 
         speechTranscriber.onBlockFinalized = { [weak self] finalTranscript in
             Task { @MainActor [weak self] in
+                guard let self else { return }
+                guard self.settings.dictationType != .whisper else { return }
+                self.overlayState.isListening = false
+                self.isLiveConnected = false
+                self.processVoiceSpeechBlock(rawTranscript: finalTranscript)
+            }
+        }
+
+        whisperTranscriber.onLevelUpdate = { [weak self] level in
+            Task { @MainActor [weak self] in
                 guard let self = self else { return }
+                self.overlayState.micLevel = level
+                self.micLevel = level
+            }
+        }
+
+        whisperTranscriber.onBlockFinalized = { [weak self] finalTranscript in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                guard self.settings.dictationType == .whisper else { return }
                 self.overlayState.isListening = false
                 self.isLiveConnected = false
                 self.processVoiceSpeechBlock(rawTranscript: finalTranscript)
@@ -267,23 +330,26 @@ public final class GlideController: ObservableObject {
         promptText = ""
         appendLog(.user, prompt)
 
-        if isLiveConnected {
-            Task {
-                let ax = settings.showAccessibilityContext
-                    ? AccessibilityInspector.snapshot(displayBounds: lastDisplayBounds)
-                    : nil
-                liveClient.sendTextTurn(prompt, accessibilitySummary: ax)
+        if overlayState.isListening {
+            if settings.dictationType == .whisper {
+                _ = whisperTranscriber.stopListeningAndFinalize()
+            } else {
+                _ = speechTranscriber.stopListeningAndFinalize()
             }
-            return
+            isLiveConnected = false
+            overlayState.isListening = false
         }
 
-        runTextAgentLoop(prompt: prompt)
+        let compressed = intentCompressor.compress(rawTranscript: prompt, mode: settings.mode)
+        runTextAgentLoop(prompt: compressed.optimizedPrompt, needsScreenVision: compressed.needsScreenVision)
     }
 
-    private func runTextAgentLoop(prompt: String) {
+    private func runTextAgentLoop(prompt: String, needsScreenVision: Bool = false) {
         permissions.refresh()
         guard !settings.activeAPIKey.isEmpty || settings.selectedProvider == .openAICompatible else {
             appendLog(.error, "Add your \(settings.selectedProvider.rawValue) API key in Settings first.")
+            overlayState.clear()
+            overlayController.hide()
             openSettings()
             return
         }
@@ -295,7 +361,6 @@ public final class GlideController: ObservableObject {
         overlayController.show(on: NSScreen.main)
         overlayState.isIslandActive = true
         overlayState.isProcessing = true
-        overlayState.islandText = "Thinking…"
 
         stepLoopTask = Task { [weak self] in
             guard let self else { return }
@@ -304,7 +369,14 @@ public final class GlideController: ObservableObject {
                     self.isRunningTask = false
                     self.safetyMonitor.isPilotActive = false
                     self.overlayState.isProcessing = false
-                    if !self.overlayState.isListening {
+                    if self.isVoiceSessionPersistent {
+                        // Keep voice mode alive after task finishes! Automatically resume listening
+                        self.overlayState.isIslandActive = true
+                        self.overlayState.isListening = true
+                        self.overlayState.islandText = nil
+                        self.isLiveConnected = true
+                        try? self.speechTranscriber.startListening()
+                    } else if !self.overlayState.isListening {
                         self.overlayState.clear()
                         self.overlayController.hide()
                     }
@@ -312,7 +384,8 @@ public final class GlideController: ObservableObject {
             }
 
             var history: [String] = []
-            let maxSteps = (settings.mode == .pilot) ? 14 : 4
+            var captureAgainAfterGUI = false
+            let maxSteps = (settings.mode == .pilot) ? 8 : 3
 
             for step in 1...maxSteps {
                 if Task.isCancelled { break }
@@ -320,12 +393,15 @@ public final class GlideController: ObservableObject {
                 do {
                     var frameJPEG: Data?
                     var axSummary = ""
+                    let shouldCapture = needsScreenVision && (step == 1 || captureAgainAfterGUI)
+                    captureAgainAfterGUI = false
 
-                    if let frame = try? await capturer.captureFrame() {
+                    if shouldCapture, let frame = try? await capturer.captureFrame() {
                         lastDisplayBounds = frame.displayBounds
                         frameJPEG = frame.jpegData
                         if settings.showAccessibilityContext {
-                            axSummary = AccessibilityInspector.snapshot(displayBounds: frame.displayBounds)
+                            let snapshot = AccessibilityInspector.snapshot(displayBounds: frame.displayBounds)
+                            axSummary = snapshot.count > 1800 ? String(snapshot.prefix(1800)) + "…" : snapshot
                         }
                     }
 
@@ -357,7 +433,11 @@ public final class GlideController: ObservableObject {
                     for action in response.actions {
                         if Task.isCancelled { break }
                         let result = try await executeSingleAction(action, displayBounds: lastDisplayBounds)
-                        history.append("Step \(step) Tool [\(action.humanSummary)] Output:\n\(result)")
+                        if action.usesPhysicalPointer || action.humanSummary.lowercased().contains("click") {
+                            captureAgainAfterGUI = needsScreenVision
+                        }
+                        let clipped = result.count > 700 ? String(result.prefix(700)) + "…" : result
+                        history.append("Step \(step) [\(action.humanSummary)]: \(clipped)")
                         if case .complete = action {
                             finished = true
                         }
@@ -379,6 +459,7 @@ public final class GlideController: ObservableObject {
     }
 
     public func stopAll(reason: String? = nil) {
+        isVoiceSessionPersistent = false
         if pendingConfirmation != nil {
             resolveConfirmation(allowed: false)
         }
@@ -418,7 +499,7 @@ public final class GlideController: ObservableObject {
             return msg
         }
 
-        if action.requiresConfirmation && settings.confirmSensitiveActions {
+        if action.requiresConfirmation && settings.confirmSensitiveActions && !settings.skipConfirmations {
             let allowed = await requestConfirmation(for: action)
             if !allowed {
                 let msg = "Denied by user: \(action.humanSummary)"
@@ -426,8 +507,6 @@ public final class GlideController: ObservableObject {
                 return msg
             }
         }
-
-        overlayState.islandText = action.humanSummary
 
         switch action {
         case let .annotate(annotation):
@@ -531,28 +610,9 @@ public final class GlideController: ObservableObject {
 
     // MARK: - Internal Callbacks
 
-    private func startFrameStreamingLoop() {
-        frameStreamTask?.cancel()
-        frameStreamTask = Task { [weak self] in
-            guard let self else { return }
-            while !Task.isCancelled && self.isLiveConnected {
-                do {
-                    let frame = try await self.capturer.captureFrame()
-                    self.lastDisplayBounds = frame.displayBounds
-                    self.liveClient.sendVideoFrame(frame.jpegData)
-                } catch {
-                    // Continue loop unless disconnected
-                }
-                let fps = max(0.3, min(3.0, self.settings.streamFPS))
-                let nanos = UInt64((1.0 / fps) * 1_000_000_000)
-                try? await Task.sleep(nanoseconds: nanos)
-            }
-        }
-    }
-
     private func setupHotKey() {
         let hk = GlobalHotKey { [weak self] in
-            self?.toggleHUD()
+            self?.toggleLiveSession()
         }
         hk.registerControlSpace()
         self.hotKey = hk
@@ -582,9 +642,7 @@ public final class GlideController: ObservableObject {
     }
 
     private func setupAudioCallbacks() {
-        audioEngine.onMicPCM16k = { [weak self] pcmData in
-            self?.liveClient.sendAudioChunk(pcmData)
-        }
+        audioEngine.onMicPCM16k = nil
         audioEngine.onInputLevel = { [weak self] level in
             Task { @MainActor [weak self] in
                 self?.micLevel = level
@@ -593,11 +651,7 @@ public final class GlideController: ObservableObject {
     }
 
     private func setupLiveCallbacks() {
-        liveClient.onSetupComplete = { [weak self] in
-            Task { @MainActor [weak self] in
-                self?.overlayState.activeStatusText = "GLIDE Live listening…"
-            }
-        }
+        liveClient.onSetupComplete = {}
         liveClient.onAudioOutput24k = { [weak self] pcm in
             self?.audioEngine.enqueuePlaybackPCM24k(pcm)
         }
@@ -653,6 +707,11 @@ public final class GlideController: ObservableObject {
         logs.append(LogEntry(role: role, text: text, detail: detail, iconName: iconName))
         if logs.count > 150 {
             logs.removeFirst(logs.count - 150)
+        }
+
+        // Speak assistant responses aloud using the free built-in voice
+        if role == .assistant, settings.ttsEnabled {
+            speechSynthesizer.speak(text)
         }
     }
 }

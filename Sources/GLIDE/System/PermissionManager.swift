@@ -5,6 +5,7 @@ import ApplicationServices
 import CoreGraphics
 import EventKit
 import ScreenCaptureKit
+import Speech
 
 @MainActor
 public final class PermissionManager: ObservableObject {
@@ -13,6 +14,7 @@ public final class PermissionManager: ObservableObject {
     @Published public private(set) var hasScreenRecording: Bool = false
     @Published public private(set) var hasAccessibility: Bool = false
     @Published public private(set) var hasMicrophone: Bool = false
+    @Published public private(set) var hasSpeechRecognition: Bool = false
     @Published public private(set) var hasCamera: Bool = false
     @Published public private(set) var hasCalendar: Bool = false
     @Published public private(set) var hasFoldersAccess: Bool = false
@@ -30,6 +32,7 @@ public final class PermissionManager: ObservableObject {
         hasScreenRecording = preflight
         hasAccessibility = AXIsProcessTrusted()
         hasMicrophone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+        hasSpeechRecognition = SFSpeechRecognizer.authorizationStatus() == .authorized
         hasCamera = AVCaptureDevice.authorizationStatus(for: .video) == .authorized
         hasCalendar = EKEventStore.authorizationStatus(for: .event) == .fullAccess
 
@@ -69,6 +72,26 @@ public final class PermissionManager: ObservableObject {
     public func requestMicrophone() async {
         _ = await AVCaptureDevice.requestAccess(for: .audio)
         hasMicrophone = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+    }
+
+    public func requestSpeechRecognition() async -> Bool {
+        let current = SFSpeechRecognizer.authorizationStatus()
+        if current == .authorized {
+            hasSpeechRecognition = true
+            return true
+        }
+        if current == .denied || current == .restricted {
+            hasSpeechRecognition = false
+            statusMessage = "Speech Recognition is off. Enable GLIDE under Privacy & Security → Speech Recognition."
+            return false
+        }
+        let granted: Bool = await withCheckedContinuation { continuation in
+            SFSpeechRecognizer.requestAuthorization { status in
+                continuation.resume(returning: status == .authorized)
+            }
+        }
+        hasSpeechRecognition = granted
+        return granted
     }
 
     public func requestCamera() async {
@@ -141,6 +164,7 @@ public final class PermissionManager: ObservableObject {
         _ = CGRequestScreenCaptureAccess()
         requestAccessibility()
         await requestMicrophone()
+        _ = await requestSpeechRecognition()
         await requestCamera()
         _ = await requestCalendar()
         await requestFolderAccess()
